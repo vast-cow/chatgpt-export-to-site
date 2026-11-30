@@ -48,6 +48,7 @@ test('registers only conversation pages and returns working conversation links',
   assert.match(result.stderr, /Finished indexing HTML \(2 conversations\)/);
 
   const dist = join(root, 'dist');
+  writeFileSync(join(root, 'package.json'), JSON.stringify({ type: 'module' }));
   const bundle = await import(pathToFileURL(join(dist, 'pagefind/pagefind.js')));
   const server = createServer(async (request, response) => {
     const path = new URL(request.url, 'http://localhost').pathname;
