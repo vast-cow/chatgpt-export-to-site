@@ -1,13 +1,16 @@
 :root {
   color-scheme: light dark;
-  --background: light-dark(#f6f7f4, #171b19);
-  --surface: light-dark(#fff, #202622);
-  --question: light-dark(#edf5ef, #26372e);
-  --text: light-dark(#172821, #edf4ee);
-  --muted: light-dark(#4b6156, #b0c2b6);
-  --line: light-dark(#d5e1d9, #3c5145);
-  --accent: light-dark(#205b42, #a0dabb);
-  --button-text: light-dark(#fff, #14251d);
+  --background: light-dark(#fcfcfc, #0e0e0e);
+  --surface: light-dark(#f3f3f3, #303030);
+  --question: light-dark(#000, rgb(50 50 50 / 85%));
+  --question-text: #fff;
+  --text: light-dark(#0d0d0d, #ededed);
+  --muted: light-dark(#5d5d5d, #cdcdcd);
+  --line: light-dark(#0000000d, #ffffff0d);
+  --link: #2c67c5;
+  --button-border: light-dark(rgb(0 0 0 / 10%), rgb(255 255 255 / 15%));
+  --button-text: light-dark(#fff, #0d0d0d);
+  --focus: light-dark(#000, #fff);
   background: var(--background);
   color: var(--text);
   font: 100%/1.65 system-ui, sans-serif;
@@ -15,25 +18,25 @@
 *, *::before, *::after { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body { margin: 0; }
-a { color: var(--accent); text-underline-offset: .18em; }
+a { color: var(--link); text-underline-offset: .18em; }
 button, input { font: inherit; }
 button {
-  border: 1px solid var(--accent);
+  border: 1px solid var(--button-border);
   border-radius: .55rem;
   padding: .6rem 1rem;
-  background: var(--accent);
+  background: var(--text);
   color: var(--button-text);
   cursor: pointer;
 }
 button:disabled { opacity: .65; cursor: wait; }
-:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
 
 .masthead {
   padding: .95rem max(1rem, calc((100% - 54rem) / 2));
   background: var(--surface);
   border-bottom: 1px solid var(--line);
 }
-.brand { font-weight: 700; text-decoration: none; white-space: nowrap; }
+.brand { color: var(--text); font-weight: 700; text-decoration: none; white-space: nowrap; }
 main { width: min(54rem, calc(100% - 2rem)); margin: 2rem auto 4rem; }
 h1 { margin: 0; line-height: 1.35; overflow-wrap: anywhere; }
 
@@ -70,12 +73,13 @@ h1 { margin: 0; line-height: 1.35; overflow-wrap: anywhere; }
   padding: .7rem 0;
   border-bottom: 1px solid var(--line);
 }
-.rows a { font-weight: 600; overflow-wrap: anywhere; }
+.rows a { color: color-mix(in oklab, var(--text) 80%, transparent); font-weight: 600; overflow-wrap: anywhere; }
 .rows time { font-size: .875rem; white-space: nowrap; }
 .list-heading, .pagination { display: flex; flex-wrap: wrap; align-items: baseline; gap: .5rem 1rem; }
 .list-heading { justify-content: space-between; }
 .pagination { justify-content: center; margin-top: 1.5rem; }
 .results li { display: block; }
+.results a { color: var(--text); }
 .results p { margin: .3rem 0 0; color: var(--muted); overflow-wrap: anywhere; }
 #more-results { margin-top: 1rem; }
 
@@ -89,9 +93,11 @@ h1 { margin: 0; line-height: 1.35; overflow-wrap: anywhere; }
   overflow-wrap: anywhere;
   scroll-margin-top: 1rem;
 }
-.message.user { background: var(--question); }
-.message:target { border-color: var(--accent); }
-.speaker { color: var(--accent); font-size: .875rem; font-weight: 700; }
+.message.user { background: var(--question); color: var(--question-text); }
+.message.user :is(.speaker, a) { color: var(--question-text); }
+.message.user a:focus-visible { outline-color: var(--question-text); }
+.message:target { border-color: var(--link); }
+.speaker { color: var(--muted); font-size: .875rem; font-weight: 700; }
 .speaker a { margin-left: .4rem; }
 .markdown > :first-child { margin-top: .7rem; }
 .markdown > :last-child { margin-bottom: 0; }
@@ -100,7 +106,7 @@ h1 { margin: 0; line-height: 1.35; overflow-wrap: anywhere; }
   overflow: auto;
   font-size: .9rem;
 }
-.markdown pre { padding: .85rem; border: 1px solid var(--line); border-radius: .45rem; background: var(--background); }
+.markdown pre { padding: .85rem; border: 1px solid var(--line); border-radius: .45rem; background: var(--background); color: var(--text); }
 .markdown code { font-family: ui-monospace, monospace; }
 .markdown table { display: block; border-collapse: collapse; }
 .markdown th, .markdown td { padding: .4rem .7rem; border: 1px solid var(--line); }
