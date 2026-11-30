@@ -51,7 +51,7 @@ export function generateSite(archive, dist, onProgress) {
     writeFileSync(join(dist, page === 1 ? 'index.html' : `pages/${page}.html`), html);
   }
 
-  for (const file of ['style.css', 'search.js']) {
+  for (const file of ['style.css', 'search.js', 'dates.js']) {
     copyFileSync(new URL(`../site/${file}`, import.meta.url), join(dist, file));
   }
   return { batches: batches.length, conversations: rows.length, pages, ...assets.stats };

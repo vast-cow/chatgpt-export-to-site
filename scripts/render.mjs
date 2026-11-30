@@ -118,6 +118,7 @@ function layout(title, prefix, content, withSearch = false) {
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>${escape(title)}</title>
   <link rel="stylesheet" href="${prefix}style.css">
+  <script defer src="${prefix}dates.js"></script>
   ${withSearch ? `<script type="module" src="${prefix}search.js"></script>` : ''}
 </head>
 <body>
@@ -130,7 +131,7 @@ function layout(title, prefix, content, withSearch = false) {
 
 const dateFormat = new Intl.DateTimeFormat('en-US', {
   dateStyle: 'medium',
-  timeZone: 'Asia/Tokyo',
+  timeZone: 'UTC',
 });
 const countFormat = new Intl.NumberFormat('en-US');
 
@@ -138,7 +139,7 @@ function dateMarkup(seconds) {
   if (!Number.isFinite(seconds)) return '';
   const date = new Date(seconds * 1000);
   if (Number.isNaN(date.getTime())) return '';
-  return `<time datetime="${date.toISOString()}">${dateFormat.format(date)}</time>`;
+  return `<time datetime="${date.toISOString()}">${dateFormat.format(date)} (UTC)</time>`;
 }
 
 export function renderConversation(conversation, messages, attachments) {
