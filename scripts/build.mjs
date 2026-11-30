@@ -1,3 +1,4 @@
+import { once } from 'node:events';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, rmdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { clearLine, cursorTo } from 'node:readline';
@@ -35,35 +36,31 @@ function finishProgress() {
 async function writeSearchIndex(dist) {
   const files = readdirSync(join(dist, 'conversations'), { withFileTypes: true })
     .filter((entry) => entry.isFile() && entry.name.endsWith('.html'));
-  try {
-    const { index, errors } = await createIndex();
-    if (errors.length) throw new Error(`Pagefind could not create the index: ${errors.join('; ')}`);
+  const { index, errors } = await createIndex();
+  if (errors.length) throw new Error(`Pagefind could not create the index: ${errors.join('; ')}`);
 
-    let lastUpdate = -Infinity;
-    if (!files.length) showProgress('Indexing HTML  0/0');
-    for (const [offset, file] of files.entries()) {
-      const current = offset + 1;
-      const boundary = current === 1 || current === files.length;
-      const now = performance.now();
-      if (boundary || (interactive && now - lastUpdate >= 100)) {
-        showProgress(`Indexing HTML  ${current}/${files.length}`);
-        lastUpdate = now;
-      }
-
-      const sourcePath = `conversations/${file.name}`;
-      const content = readFileSync(join(dist, sourcePath), 'utf8');
-      const { errors } = await index.addHTMLFile({ sourcePath, content });
-      if (errors.length) throw new Error(`Pagefind could not index ${sourcePath}: ${errors.join('; ')}`);
+  let lastUpdate = -Infinity;
+  if (!files.length) showProgress('Indexing HTML  0/0');
+  for (const [offset, file] of files.entries()) {
+    const current = offset + 1;
+    const boundary = current === 1 || current === files.length;
+    const now = performance.now();
+    if (boundary || (interactive && now - lastUpdate >= 100)) {
+      showProgress(`Indexing HTML  ${current}/${files.length}`);
+      lastUpdate = now;
     }
-    finishStep('Finished indexing HTML.');
 
-    showProgress('Writing search index…');
-    const result = await index.writeFiles({ outputPath: join(dist, 'pagefind') });
-    if (result.errors.length) throw new Error(`Pagefind could not write the index: ${result.errors.join('; ')}`);
-    finishStep('Finished writing search index.');
-  } finally {
-    await close();
+    const sourcePath = `conversations/${file.name}`;
+    const content = readFileSync(join(dist, sourcePath), 'utf8');
+    const { errors } = await index.addHTMLFile({ sourcePath, content });
+    if (errors.length) throw new Error(`Pagefind could not index ${sourcePath}: ${errors.join('; ')}`);
   }
+  finishStep('Finished indexing HTML.');
+
+  showProgress('Writing search index…');
+  const result = await index.writeFiles({ outputPath: join(dist, 'pagefind') });
+  if (result.errors.length) throw new Error(`Pagefind could not write the index: ${result.errors.join('; ')}`);
+  finishStep('Finished writing search index.');
 }
 
 const project = process.cwd();
@@ -80,7 +77,17 @@ try {
     showProgress(`Converting JSON  ${current}/${total}`, filename, current === 1 || current === total);
   });
   finishStep('Finished converting JSON.');
-  await writeSearchIndex(dist);
+  // Pagefind can leave a pending request if its subprocess exits before replying.
+  const idle = new AbortController();
+  const backendExited = once(process, 'beforeExit', { signal: idle.signal }).then(() => {
+    throw new Error('Pagefind exited before finishing the search index.');
+  });
+  try {
+    await Promise.race([writeSearchIndex(dist), backendExited]);
+  } finally {
+    idle.abort();
+    await close();
+  }
 
   const previous = join(staging, 'previous');
   if (existsSync(destination)) renameSync(destination, previous);
