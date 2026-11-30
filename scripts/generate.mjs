@@ -6,7 +6,7 @@ import { renderConversation, renderList } from './render.mjs';
 
 const pageSize = 100;
 
-export function generateSite(archive, dist) {
+export function generateSite(archive, dist, onProgress) {
   const batches = conversationFiles(readdirSync(archive, { withFileTypes: true })
     .filter((entry) => entry.isFile())
     .map((entry) => entry.name));
@@ -19,7 +19,8 @@ export function generateSite(archive, dist) {
   const rows = [];
   const usedIds = new Set();
 
-  for (const batch of batches) {
+  for (const [index, batch] of batches.entries()) {
+    onProgress?.(index + 1, batches.length, batch);
     const conversations = JSON.parse(readFileSync(join(archive, batch), 'utf8'));
     if (!Array.isArray(conversations)) throw new Error(`Expected an array in ${batch}`);
     for (const conversation of conversations) {

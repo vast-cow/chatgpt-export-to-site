@@ -70,9 +70,18 @@ test('builds a paginated synthetic export with Markdown, voice transcripts and a
   writeFileSync(join(archive, 'file-text.dat'), 'download');
   writeFileSync(join(archive, 'file-hidden.dat'), 'hidden');
 
-  assert.deepEqual(generateSite(archive, dist), {
+  const progress = [];
+  const stats = generateSite(archive, dist, (current, total, filename) => {
+    const rendered = readdirSync(join(dist, 'conversations')).length;
+    progress.push({ current, total, filename, rendered });
+  });
+  assert.deepEqual(stats, {
     batches: 2, conversations: 101, pages: 2, mapped: 0, mappedPresent: 0, copied: 2, duplicates: 2, unresolved: 3,
   });
+  assert.deepEqual(progress, [
+    { current: 1, total: 2, filename: 'conversations-2.json', rendered: 0 },
+    { current: 2, total: 2, filename: 'conversations-10.json', rendered: 100 },
+  ]);
   assert.equal(readdirSync(join(dist, 'conversations')).length, 101);
   const html = readFileSync(join(dist, 'conversations/first.html'), 'utf8');
   for (const pattern of [

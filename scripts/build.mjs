@@ -1,7 +1,70 @@
-import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, rmdirSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, rmdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { clearLine, cursorTo } from 'node:readline';
+import { close, createIndex } from 'pagefind';
 import { generateSite } from './generate.mjs';
+
+const stderr = process.stderr;
+const interactive = stderr.isTTY && !process.env.CI;
+let progressVisible = false;
+
+function showProgress(status, filename, log = true) {
+  const message = filename ? `${status}  ${filename}` : status;
+  if (!interactive) {
+    if (log) stderr.write(`${message}\n`);
+    return;
+  }
+
+  const width = stderr.columns || 80;
+  const line = message.length > width ? `${message.slice(0, width - 1)}…` : message;
+  cursorTo(stderr, 0);
+  clearLine(stderr, 0);
+  stderr.write(line);
+  progressVisible = true;
+}
+
+function finishStep(message) {
+  if (!interactive) stderr.write(`${message}\n`);
+}
+
+function finishProgress() {
+  if (progressVisible) stderr.write('\n');
+  progressVisible = false;
+}
+
+async function writeSearchIndex(dist) {
+  const files = readdirSync(join(dist, 'conversations'), { withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name.endsWith('.html'));
+  try {
+    const { index, errors } = await createIndex();
+    if (errors.length) throw new Error(`Pagefind could not create the index: ${errors.join('; ')}`);
+
+    let lastUpdate = -Infinity;
+    if (!files.length) showProgress('Indexing HTML  0/0');
+    for (const [offset, file] of files.entries()) {
+      const current = offset + 1;
+      const boundary = current === 1 || current === files.length;
+      const now = performance.now();
+      if (boundary || (interactive && now - lastUpdate >= 100)) {
+        showProgress(`Indexing HTML  ${current}/${files.length}`);
+        lastUpdate = now;
+      }
+
+      const sourcePath = `conversations/${file.name}`;
+      const content = readFileSync(join(dist, sourcePath), 'utf8');
+      const { errors } = await index.addHTMLFile({ sourcePath, content });
+      if (errors.length) throw new Error(`Pagefind could not index ${sourcePath}: ${errors.join('; ')}`);
+    }
+    finishStep('Finished indexing HTML.');
+
+    showProgress('Writing search index…');
+    const result = await index.writeFiles({ outputPath: join(dist, 'pagefind') });
+    if (result.errors.length) throw new Error(`Pagefind could not write the index: ${result.errors.join('; ')}`);
+    finishStep('Finished writing search index.');
+  } finally {
+    await close();
+  }
+}
 
 const project = process.cwd();
 const destination = resolve(project, 'dist');
@@ -13,14 +76,11 @@ let preserveStaging = false;
 try {
   staging = mkdtempSync(join(project, '.archive-build-'));
   const dist = join(staging, 'dist');
-  const stats = generateSite(join(project, 'archive'), dist);
-  const index = spawnSync('pagefind', ['--site', 'dist'], {
-    cwd: staging,
-    stdio: 'inherit',
-    shell: process.platform === 'win32',
+  const stats = generateSite(join(project, 'archive'), dist, (current, total, filename) => {
+    showProgress(`Converting JSON  ${current}/${total}`, filename, current === 1 || current === total);
   });
-  if (index.error) throw index.error;
-  if (index.status !== 0) throw new Error(`Pagefind failed (${index.signal ?? index.status})`);
+  finishStep('Finished converting JSON.');
+  await writeSearchIndex(dist);
 
   const previous = join(staging, 'previous');
   if (existsSync(destination)) renameSync(destination, previous);
@@ -35,10 +95,12 @@ try {
     throw error;
   }
 
+  finishProgress();
   console.log(`Exported ${stats.conversations} conversations from ${stats.batches} files across ${stats.pages} list pages.`);
   console.log(`Attachment filename map: ${stats.mappedPresent}/${stats.mapped} entries have a file.`);
   console.log(`Attachments: ${stats.copied} copied, ${stats.duplicates} duplicate references, ${stats.unresolved} unresolved references.`);
 } finally {
+  finishProgress();
   if (staging && !preserveStaging) rmSync(staging, { force: true, recursive: true });
   rmdirSync(lock);
 }
