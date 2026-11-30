@@ -10,6 +10,28 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import test from 'node:test';
 
 const build = fileURLToPath(new URL('../scripts/build.mjs', import.meta.url));
+const pagefind = import.meta.resolve('pagefind');
+const cacheFilename = 'dist/.pagefind-cache.json';
+
+function mockPagefind(source, entry = pagefind) {
+  const loader = 'data:text/javascript,' + encodeURIComponent(`
+    export function resolve(specifier, context, nextResolve) {
+      if (specifier === 'pagefind') return { url: ${JSON.stringify(entry)}, shortCircuit: true };
+      return nextResolve(specifier, context);
+    }
+    export function load(url, context, nextLoad) {
+      if (url === ${JSON.stringify(entry)}) {
+        return { format: 'module', source: ${JSON.stringify(source)}, shortCircuit: true };
+      }
+      return nextLoad(url, context);
+    }
+  `);
+  const preload = 'data:text/javascript,' + encodeURIComponent(`
+    import { register } from 'node:module';
+    register(${JSON.stringify(loader)});
+  `);
+  return ['--import', preload];
+}
 
 function buildFixture(t, conversations) {
   const root = mkdtempSync(join(tmpdir(), 'chatgpt-build-'));
@@ -26,6 +48,91 @@ function runBuild(root, nodeOptions = []) {
   assert.ifError(result.error);
   return result;
 }
+
+function readCache(root) {
+  return JSON.parse(readFileSync(join(root, cacheFilename), 'utf8'));
+}
+
+function assertRegenerated(result) {
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stderr, /Finished writing search index\./);
+  assert.doesNotMatch(result.stderr, /Reused the Pagefind index/);
+}
+
+test('reuses the index without loading Pagefind when only the stylesheet changes', (t) => {
+  const root = buildFixture(t, [{ id: 'second' }, { id: 'first' }]);
+  assertRegenerated(runBuild(root));
+  const cache = readCache(root);
+  const bundle = join(root, 'dist/pagefind/pagefind.js');
+  const previousBundle = readFileSync(bundle);
+  const stylesheet = join(root, 'dist/style.css');
+  const currentCss = readFileSync(stylesheet);
+  writeFileSync(stylesheet, '/* Previous stylesheet */');
+  assert.match(cache.inputHash, /^[0-9a-f]{64}$/);
+  assert.match(cache.indexHash, /^[0-9a-f]{64}$/);
+
+  // Reverse the input order while keeping the same relative paths and HTML.
+  writeFileSync(join(root, 'archive/conversations-000.json'), JSON.stringify([{ id: 'first' }, { id: 'second' }]));
+  const result = runBuild(root, mockPagefind('throw new Error("Pagefind must not load on a cache hit");'));
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stderr, /Reused the Pagefind index/);
+  assert.deepEqual(readCache(root), cache);
+  assert.deepEqual(readFileSync(bundle), previousBundle);
+  assert.deepEqual(readFileSync(stylesheet), currentCss);
+});
+
+test('regenerates the index for edited, renamed, added, and removed conversations', (t) => {
+  const original = { id: 'first', title: 'Original title' };
+  const edited = { ...original, title: 'Edited title' };
+  const renamed = { ...edited, id: 'renamed' };
+  const root = buildFixture(t, [original]);
+  assertRegenerated(runBuild(root));
+  let previous = readCache(root);
+
+  for (const conversations of [[edited], [renamed], [renamed, { id: 'added' }], [renamed]]) {
+    writeFileSync(join(root, 'archive/conversations-000.json'), JSON.stringify(conversations));
+    assertRegenerated(runBuild(root));
+    const cache = readCache(root);
+    assert.notEqual(cache.inputHash, previous.inputHash);
+    previous = cache;
+  }
+});
+
+test('regenerates the index when the installed Pagefind version changes', (t) => {
+  const root = buildFixture(t, [{ id: 'first' }]);
+  assertRegenerated(runBuild(root));
+  const previous = readCache(root);
+  writeFileSync(join(root, 'package.json'), JSON.stringify({ version: '999.0.0' }));
+  const entry = pathToFileURL(join(root, 'lib/index.js')).href;
+  const mock = mockPagefind(`export { createIndex, close } from ${JSON.stringify(pagefind)};`, entry);
+  assertRegenerated(runBuild(root, mock));
+  assert.notEqual(readCache(root).inputHash, previous.inputHash);
+});
+
+test('regenerates for missing cache records and missing or corrupt index files', (t) => {
+  const root = buildFixture(t, [{ id: 'first' }]);
+  assertRegenerated(runBuild(root));
+  const cache = readCache(root);
+  const index = join(root, 'dist/pagefind');
+  const fragment = join(index, 'fragment', readdirSync(join(index, 'fragment'))[0]);
+  const previousFragment = readFileSync(fragment);
+  const strayFile = join(index, 'unexpected.js');
+
+  for (const damage of [
+    () => rmSync(join(root, cacheFilename)),
+    () => writeFileSync(join(root, cacheFilename), '{invalid JSON'),
+    () => rmSync(index, { recursive: true }),
+    () => rmSync(fragment),
+    () => writeFileSync(fragment, 'corrupted'),
+    () => writeFileSync(strayFile, 'unexpected'),
+  ]) {
+    damage();
+    assertRegenerated(runBuild(root));
+    assert.deepEqual(readCache(root), cache);
+    assert.deepEqual(readFileSync(fragment), previousFragment);
+    assert.throws(() => readFileSync(strayFile), { code: 'ENOENT' });
+  }
+});
 
 test('registers zero conversations with Pagefind when the archive is empty', (t) => {
   const root = buildFixture(t, []);
@@ -117,7 +224,7 @@ for (const { name, registration, reachesExport, expected } of failures) {
     const previous = join(root, 'dist/previous.html');
     writeFileSync(previous, 'Previous build');
 
-    const mock = 'data:text/javascript,' + encodeURIComponent(`
+    const mock = mockPagefind(`
       export async function createIndex() {
         const registration = ${JSON.stringify(registration)};
         return { errors: [], index: {
@@ -127,17 +234,7 @@ for (const { name, registration, reachesExport, expected } of failures) {
       }
       export async function close() {}
     `);
-    const loader = 'data:text/javascript,' + encodeURIComponent(`
-      export function resolve(specifier, context, nextResolve) {
-        if (specifier === 'pagefind') return { url: ${JSON.stringify(mock)}, shortCircuit: true };
-        return nextResolve(specifier, context);
-      }
-    `);
-    const preload = 'data:text/javascript,' + encodeURIComponent(`
-      import { register } from 'node:module';
-      register(${JSON.stringify(loader)});
-    `);
-    const result = runBuild(root, ['--import', preload]);
+    const result = runBuild(root, mock);
 
     assert.equal(result.status, 1, result.stderr);
     assert.match(result.stderr, /Indexing HTML \(1 conversations\)…/);

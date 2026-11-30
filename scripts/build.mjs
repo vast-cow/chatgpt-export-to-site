@@ -1,9 +1,9 @@
 import { once } from 'node:events';
-import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, rmdirSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, rmdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { clearLine, cursorTo } from 'node:readline';
-import { close, createIndex } from 'pagefind';
 import { generateSite } from './generate.mjs';
+import { cacheFilename, hashSearchIndex, hashSearchInput, reuseSearchIndex } from './pagefind-cache.mjs';
 
 const stderr = process.stderr;
 const interactive = stderr.isTTY && !process.env.CI;
@@ -33,15 +33,14 @@ function finishProgress() {
   progressVisible = false;
 }
 
-async function writeSearchIndex(dist, conversationCount) {
-  // Keep Japanese word segmentation independent of the UI language.
-  const { index, errors } = await createIndex({ forceLanguage: 'ja' });
+async function writeSearchIndex(createIndex, dist, outputPath, conversationCount, { glob, options }) {
+  const { index, errors } = await createIndex(options);
   if (errors.length) throw new Error(`Pagefind could not create the index: ${errors.join('; ')}`);
 
   showProgress(`Indexing HTML (${conversationCount} conversations)…`);
   const { errors: registrationErrors, page_count: pageCount } = await index.addDirectory({
     path: dist,
-    glob: 'conversations/*.html',
+    glob,
   });
   if (registrationErrors.length) {
     throw new Error(`Pagefind could not index the conversations: ${registrationErrors.join('; ')}`);
@@ -53,9 +52,24 @@ async function writeSearchIndex(dist, conversationCount) {
   finishProgress();
 
   showProgress('Writing search index…');
-  const result = await index.writeFiles({ outputPath: join(dist, 'pagefind') });
+  const result = await index.writeFiles({ outputPath });
   if (result.errors.length) throw new Error(`Pagefind could not write the index: ${result.errors.join('; ')}`);
   finishStep('Finished writing search index.');
+}
+
+async function generateSearchIndex(dist, outputPath, conversationCount, settings) {
+  const { close, createIndex } = await import('pagefind');
+  // Pagefind can leave a pending request if its subprocess exits before replying.
+  const idle = new AbortController();
+  const backendExited = once(process, 'beforeExit', { signal: idle.signal }).then(() => {
+    throw new Error('Pagefind exited before finishing the search index.');
+  });
+  try {
+    await Promise.race([writeSearchIndex(createIndex, dist, outputPath, conversationCount, settings), backendExited]);
+  } finally {
+    idle.abort();
+    await close();
+  }
 }
 
 const project = process.cwd();
@@ -89,17 +103,23 @@ try {
     showProgress(`Converting JSON  ${current}/${total}`, filename, current === 1 || current === total);
   });
   finishStep('Finished converting JSON.');
-  // Pagefind can leave a pending request if its subprocess exits before replying.
-  const idle = new AbortController();
-  const backendExited = once(process, 'beforeExit', { signal: idle.signal }).then(() => {
-    throw new Error('Pagefind exited before finishing the search index.');
-  });
-  try {
-    await Promise.race([writeSearchIndex(dist, stats.conversations), backendExited]);
-  } finally {
-    idle.abort();
-    await close();
+  const pagefindPackage = new URL('../package.json', import.meta.resolve('pagefind'));
+  const settings = {
+    version: JSON.parse(readFileSync(pagefindPackage, 'utf8')).version,
+    glob: 'conversations/*.html',
+    // Keep Japanese word segmentation independent of the UI language.
+    options: { forceLanguage: 'ja' },
+  };
+  const outputPath = join(dist, 'pagefind');
+  const inputHash = hashSearchInput(dist, settings);
+  let indexHash = reuseSearchIndex(destination, outputPath, inputHash);
+  if (indexHash) {
+    showProgress('Reused the Pagefind index for unchanged conversations.');
+  } else {
+    await generateSearchIndex(dist, outputPath, stats.conversations, settings);
+    indexHash = hashSearchIndex(outputPath);
   }
+  writeFileSync(join(dist, cacheFilename), `${JSON.stringify({ inputHash, indexHash })}\n`);
 
   const previous = join(staging, 'previous');
   if (existsSync(destination)) renameSync(destination, previous);
