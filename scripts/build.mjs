@@ -67,10 +67,27 @@ async function writeSearchIndex(dist) {
 const project = process.cwd();
 const destination = resolve(project, 'dist');
 const lock = join(project, '.archive-build-lock');
-mkdirSync(lock);
+try {
+  mkdirSync(lock);
+} catch (error) {
+  if (error.code !== 'EEXIST') throw error;
+  throw new Error('Build lock already exists. If all builds for this project have stopped, run rmdir .archive-build-lock and retry.');
+}
 
 let staging;
 let preserveStaging = false;
+function cleanup() {
+  try {
+    finishProgress();
+    if (staging && !preserveStaging) rmSync(staging, { force: true, recursive: true });
+  } finally {
+    rmdirSync(lock);
+  }
+}
+
+process.once('exit', cleanup);
+process.on('SIGINT', () => process.exit(130));
+process.on('SIGTERM', () => process.exit(143));
 try {
   staging = mkdtempSync(join(project, '.archive-build-'));
   const dist = join(staging, 'dist');
@@ -108,7 +125,6 @@ try {
   console.log(`Attachment filename map: ${stats.mappedPresent}/${stats.mapped} entries have a file.`);
   console.log(`Attachments: ${stats.copied} copied, ${stats.duplicates} duplicate references, ${stats.unresolved} unresolved references.`);
 } finally {
-  finishProgress();
-  if (staging && !preserveStaging) rmSync(staging, { force: true, recursive: true });
-  rmdirSync(lock);
+  process.off('exit', cleanup);
+  cleanup();
 }
