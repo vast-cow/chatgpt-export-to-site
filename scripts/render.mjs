@@ -104,7 +104,7 @@ function renderMessage(message, attachments) {
   const anchor = question ? questionAnchor(message.id) : '';
   return `<section class="message ${message.role}"${question ? ` id="${anchor}"` : ''}>
   <header class="speaker" data-pagefind-ignore>${question
-    ? `質問 <a href="#${anchor}" aria-label="この質問へのリンク">#</a>`
+    ? `Question <a href="#${anchor}" aria-label="Link to this question">#</a>`
     : 'ChatGPT'}</header>
   ${body.join('\n')}
 </section>`;
@@ -112,7 +112,7 @@ function renderMessage(message, attachments) {
 
 function layout(title, prefix, content, withSearch = false) {
   return `<!doctype html>
-<html lang="ja">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -121,17 +121,18 @@ function layout(title, prefix, content, withSearch = false) {
   ${withSearch ? `<script type="module" src="${prefix}search.js"></script>` : ''}
 </head>
 <body>
-  <header class="masthead"><a href="${prefix || './'}" class="brand">ChatGPT アーカイブ</a></header>
+  <header class="masthead"><a href="${prefix || './'}" class="brand">ChatGPT Archive</a></header>
   ${content}
 </body>
 </html>
 `;
 }
 
-const dateFormat = new Intl.DateTimeFormat('ja-JP', {
+const dateFormat = new Intl.DateTimeFormat('en-US', {
   dateStyle: 'medium',
   timeZone: 'Asia/Tokyo',
 });
+const countFormat = new Intl.NumberFormat('en-US');
 
 function dateMarkup(seconds) {
   if (!Number.isFinite(seconds)) return '';
@@ -159,30 +160,30 @@ export function renderList(rows, page, total, lastPage) {
     <a href="${prefix}conversations/${slug}.html">${escape(title)}</a>
     ${dateMarkup(updated)}
   </li>`).join('\n');
-  return layout('会話一覧 · ChatGPT アーカイブ', prefix, `<main class="index">
+  return layout('Conversations · ChatGPT Archive', prefix, `<main class="index">
   <section class="search">
     <form role="search">
-      <label for="query">会話を検索</label>
+      <label for="query">Search conversations</label>
       <div class="search-field">
-        <input id="query" name="q" type="search" placeholder="キーワードを入力" autocomplete="off" required>
-        <button type="submit">検索</button>
+        <input id="query" name="q" type="search" placeholder="Enter keywords" autocomplete="off" required>
+        <button type="submit">Search</button>
       </div>
     </form>
     <p id="search-status" role="status" hidden></p>
     <ol id="results" class="rows results" hidden></ol>
-    <button id="more-results" type="button" hidden>さらに表示</button>
-    <noscript>検索には JavaScript を有効にしてください。</noscript>
+    <button id="more-results" type="button" hidden>Show more</button>
+    <noscript>Enable JavaScript to search conversations.</noscript>
   </section>
   <section id="browse" aria-labelledby="list-heading">
     <div class="list-heading">
-      <h1 id="list-heading">会話一覧</h1>
-      <span>${total.toLocaleString('ja-JP')} 件 · 更新順</span>
+      <h1 id="list-heading">Conversations</h1>
+      <span>${countFormat.format(total)} ${total === 1 ? 'conversation' : 'conversations'} · Most recently updated first</span>
     </div>
     <ul class="rows">${links}</ul>
-    <nav class="pagination" aria-label="会話一覧のページ">
-      ${page > 1 ? `<a rel="prev" href="${listHref(page - 1, prefix)}">前のページ</a>` : ''}
-      <span>${page} / ${lastPage}</span>
-      ${page < lastPage ? `<a rel="next" href="${listHref(page + 1, prefix)}">次のページ</a>` : ''}
+    <nav class="pagination" aria-label="Conversation list pages">
+      ${page > 1 ? `<a rel="prev" href="${listHref(page - 1, prefix)}">Previous page</a>` : ''}
+      <span>Page ${countFormat.format(page)} of ${countFormat.format(lastPage)}</span>
+      ${page < lastPage ? `<a rel="next" href="${listHref(page + 1, prefix)}">Next page</a>` : ''}
     </nav>
   </section>
 </main>`, true);

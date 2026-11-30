@@ -18,7 +18,7 @@ test('builds a paginated synthetic export with Markdown, voice transcripts and a
   });
   const head = {
     id: 'first',
-    title: 'Same title',
+    title: '機械学習',
     update_time: 1_700_000_002,
     current_node: 'answer',
     mapping: {
@@ -64,7 +64,7 @@ test('builds a paginated synthetic export with Markdown, voice transcripts and a
   };
   writeFileSync(join(archive, 'conversations-10.json'), JSON.stringify([head]));
   writeFileSync(join(archive, 'conversations-2.json'), JSON.stringify(Array.from({ length: 100 }, (_, i) => ({
-    id: `other-${i}`, title: 'Same title', update_time: i, current_node: null,
+    id: `other-${i}`, title: i === 0 ? '  ' : 'Same title', update_time: i, current_node: null,
   }))));
   writeFileSync(join(archive, 'file-image.dat'), Buffer.from('89504e470d0a1a0a', 'hex'));
   writeFileSync(join(archive, 'file-text.dat'), 'download');
@@ -85,7 +85,10 @@ test('builds a paginated synthetic export with Markdown, voice transcripts and a
   assert.equal(readdirSync(join(dist, 'conversations')).length, 101);
   const html = readFileSync(join(dist, 'conversations/first.html'), 'utf8');
   for (const pattern of [
-    /lang="ja"/, /data-pagefind-body/, /href="#question-question"/, /<code class="language-js">/,
+    /lang="en"/, /ChatGPT Archive/, /data-pagefind-body/, /<h1 data-pagefind-meta="title">機械学習<\/h1>/,
+    /Question <a href="#question-question" aria-label="Link to this question">/,
+    /<time datetime="2023-11-14T22:13:22\.000Z">Nov 15, 2023<\/time>/,
+    /機械学習の質問/, /<code class="language-js">/,
     /<table>/, /&lt;script&gt;raw&lt;\/script&gt;/, /Spoken question/, /Spoken answer/, /Recovered voice transcript/,
     /<img src="\.\.\/attachments\/[a-f\d]+\.png"/, /download="report.txt">Get report<\/a>/,
     /missing\.txt · no attachment/, /image_asset_pointer · no attachment/, /audio_asset_pointer · no attachment/,
@@ -95,9 +98,18 @@ test('builds a paginated synthetic export with Markdown, voice transcripts and a
 
   const index = readFileSync(join(dist, 'index.html'), 'utf8');
   assert.doesNotMatch(index, /data-pagefind-body/);
+  assert.match(index, /<html lang="en">/);
+  assert.match(index, /Search conversations/);
+  assert.match(index, /101 conversations · Most recently updated first/);
+  assert.match(index, /Page 1 of 2/);
+  assert.match(index, /rel="next" href="pages\/2\.html">Next page/);
+  assert.match(index, /first\.html">機械学習<\/a>/);
+  assert.match(index, /Nov 15, 2023/);
   assert.match(index, /first\.html[\s\S]+other-99\.html/);
   assert.equal((index.match(/href="conversations\//g) ?? []).length, 100);
   const secondPage = readFileSync(join(dist, 'pages/2.html'), 'utf8');
-  assert.match(secondPage, /other-0\.html/);
-  assert.match(secondPage, /rel="prev" href="\.\.\/"/);
+  assert.match(secondPage, /other-0\.html">Untitled conversation<\/a>/);
+  assert.match(secondPage, /rel="prev" href="\.\.\/">Previous page/);
+  const untitled = readFileSync(join(dist, 'conversations/other-0.html'), 'utf8');
+  assert.match(untitled, /data-pagefind-meta="title">Untitled conversation<\/h1>/);
 });

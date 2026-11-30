@@ -36,7 +36,8 @@ function finishProgress() {
 async function writeSearchIndex(dist) {
   const files = readdirSync(join(dist, 'conversations'), { withFileTypes: true })
     .filter((entry) => entry.isFile() && entry.name.endsWith('.html'));
-  const { index, errors } = await createIndex();
+  // Keep Japanese word segmentation independent of the UI language.
+  const { index, errors } = await createIndex({ forceLanguage: 'ja' });
   if (errors.length) throw new Error(`Pagefind could not create the index: ${errors.join('; ')}`);
 
   let lastUpdate = -Infinity;

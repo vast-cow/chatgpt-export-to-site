@@ -7,7 +7,7 @@ const status = document.querySelector('#search-status');
 const list = document.querySelector('#results');
 const more = document.querySelector('#more-results');
 const pageSize = 20;
-const count = new Intl.NumberFormat('ja-JP');
+const count = new Intl.NumberFormat('en-US');
 const configured = pagefind.options({ baseUrl: new URL('./', import.meta.url).pathname });
 let current;
 
@@ -22,7 +22,7 @@ async function showResults(search) {
       const item = document.createElement('li');
       const link = document.createElement('a');
       link.href = result.url;
-      link.textContent = result.meta.title || '無題の会話';
+      link.textContent = result.meta.title?.trim() || 'Untitled conversation';
       const excerpt = document.createElement('p');
       excerpt.textContent = result.plain_excerpt || '';
       item.append(link, excerpt);
@@ -31,7 +31,7 @@ async function showResults(search) {
     list.hidden = !list.childElementCount;
     more.hidden = list.childElementCount >= search.results.length;
   } catch {
-    if (search === current) status.textContent = '検索結果の読み込みに失敗しました。';
+    if (search === current) status.textContent = 'Could not load search results.';
   } finally {
     if (search === current) more.disabled = false;
   }
@@ -52,18 +52,19 @@ async function runSearch(term) {
   browse.hidden = Boolean(term);
   if (!term) return;
 
-  status.textContent = '検索中…';
+  status.textContent = 'Searching…';
   try {
     await configured;
     const response = await pagefind.search(term);
     if (search !== current) return;
     search.results = response.results;
-    status.textContent = search.results.length
-      ? `${count.format(search.results.length)} 件の検索結果`
-      : '該当する会話はありません。';
+    const total = search.results.length;
+    status.textContent = total
+      ? `${count.format(total)} ${total === 1 ? 'result' : 'results'}`
+      : 'No matching conversations.';
     await showResults(search);
   } catch {
-    if (search === current) status.textContent = '検索インデックスを読み込めませんでした。';
+    if (search === current) status.textContent = 'Could not load the search index.';
   }
 }
 

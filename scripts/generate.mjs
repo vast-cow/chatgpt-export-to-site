@@ -32,7 +32,7 @@ export function generateSite(archive, dist, onProgress) {
 
       const row = {
         slug: urlId(id),
-        title: conversation.title?.trim() || '無題の会話',
+        title: conversation.title?.trim() || 'Untitled conversation',
         updated: conversation.update_time ?? conversation.create_time,
       };
       const messages = displayedMessages(conversation);
