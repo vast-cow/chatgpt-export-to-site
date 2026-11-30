@@ -1,5 +1,5 @@
 import { once } from 'node:events';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, rmdirSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, rmdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { clearLine, cursorTo } from 'node:readline';
 import { close, createIndex } from 'pagefind';
@@ -33,30 +33,24 @@ function finishProgress() {
   progressVisible = false;
 }
 
-async function writeSearchIndex(dist) {
-  const files = readdirSync(join(dist, 'conversations'), { withFileTypes: true })
-    .filter((entry) => entry.isFile() && entry.name.endsWith('.html'));
+async function writeSearchIndex(dist, conversationCount) {
   // Keep Japanese word segmentation independent of the UI language.
   const { index, errors } = await createIndex({ forceLanguage: 'ja' });
   if (errors.length) throw new Error(`Pagefind could not create the index: ${errors.join('; ')}`);
 
-  let lastUpdate = -Infinity;
-  if (!files.length) showProgress('Indexing HTML  0/0');
-  for (const [offset, file] of files.entries()) {
-    const current = offset + 1;
-    const boundary = current === 1 || current === files.length;
-    const now = performance.now();
-    if (boundary || (interactive && now - lastUpdate >= 100)) {
-      showProgress(`Indexing HTML  ${current}/${files.length}`);
-      lastUpdate = now;
-    }
-
-    const sourcePath = `conversations/${file.name}`;
-    const content = readFileSync(join(dist, sourcePath), 'utf8');
-    const { errors } = await index.addHTMLFile({ sourcePath, content });
-    if (errors.length) throw new Error(`Pagefind could not index ${sourcePath}: ${errors.join('; ')}`);
+  showProgress(`Indexing HTML (${conversationCount} conversations)…`);
+  const { errors: registrationErrors, page_count: pageCount } = await index.addDirectory({
+    path: dist,
+    glob: 'conversations/*.html',
+  });
+  if (registrationErrors.length) {
+    throw new Error(`Pagefind could not index the conversations: ${registrationErrors.join('; ')}`);
   }
-  finishStep('Finished indexing HTML.');
+  if (pageCount !== conversationCount) {
+    throw new Error(`Pagefind indexed ${pageCount} conversations, expected ${conversationCount}.`);
+  }
+  showProgress(`Finished indexing HTML (${pageCount} conversations).`);
+  finishProgress();
 
   showProgress('Writing search index…');
   const result = await index.writeFiles({ outputPath: join(dist, 'pagefind') });
@@ -101,7 +95,7 @@ try {
     throw new Error('Pagefind exited before finishing the search index.');
   });
   try {
-    await Promise.race([writeSearchIndex(dist), backendExited]);
+    await Promise.race([writeSearchIndex(dist, stats.conversations), backendExited]);
   } finally {
     idle.abort();
     await close();
